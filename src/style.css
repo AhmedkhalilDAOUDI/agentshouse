@@ -1,0 +1,97 @@
+@import '@fontsource-variable/archivo/wdth.css';
+
+:root {
+  --ink: #161616;
+  --paper: #fbf8f3;
+  --quiet: color-mix(in srgb, var(--ink) 78%, var(--paper));
+  --wash: color-mix(in srgb, var(--ink) 9%, transparent);
+  font: 400 15px/1.35 'Archivo Variable', 'Helvetica Neue', sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+:root.dark { --ink: #f1efea; color-scheme: dark; }
+
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+p, fieldset { margin: 0; padding: 0; border: 0; }
+small { display: block; font-size: 12.5px; color: var(--quiet); }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#room { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; opacity: 0; transition: opacity .7s; }
+#room.over { cursor: pointer; }
+#room:active { cursor: grabbing; }
+#room:focus-visible { outline-offset: -6px; }
+.ready #room { opacity: 1; }
+
+/* Keeps the text readable when the room is zoomed in behind it. */
+body::before, body::after { content: ''; position: fixed; left: 0; right: 0; height: 100px; z-index: 1; pointer-events: none; }
+body::before { top: 0; background: linear-gradient(var(--paper) 60%, transparent); }
+body::after { bottom: 0; height: 152px; background: linear-gradient(transparent, var(--paper) 24%); }
+header, footer { z-index: 2; }
+header, footer { position: fixed; left: 50%; transform: translateX(-50%); width: min(100% - 40px, 600px); pointer-events: none; }
+header { top: calc(env(safe-area-inset-top) + 22px); display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; align-items: center; }
+header p { min-width: 0; }
+header p:last-child { text-align: right; }
+#weather-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#clock { font-size: 44px; line-height: 1; font-weight: 620; font-stretch: 125%; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+footer { bottom: calc(env(safe-area-inset-bottom) + 20px); display: grid; justify-items: center; gap: 14px; text-align: center; }
+#activity { font-weight: 560; }
+.controls { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
+#modes { display: flex; }
+#modes[hidden] { display: none; }
+#modes span, .controls button { display: grid; place-items: center; min-height: 44px; border-radius: 22px; box-sizing: border-box; cursor: pointer; }
+#modes span { padding: 0 15px; }
+#modes input { position: absolute; opacity: 0; }
+#modes input:checked + span { background: var(--wash); font-weight: 560; }
+#modes input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -2px; }
+.controls button { width: 44px; padding: 0; border: 0; background: none; }
+.controls button[aria-pressed=true], .controls button.on { background: var(--wash); }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+@media (hover: hover) { #modes span:hover, .controls button:hover, #menu button:hover, .panel button:not(:disabled):hover, .panel .button:hover { background: var(--wash); } }
+
+.panel { position: fixed; inset: auto auto 118px 50%; transform: translateX(-50%); width: min(100vw - 32px, 340px); box-sizing: border-box; margin: 0; padding: 12px 20px 20px; color: var(--ink); background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 18px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+/* Names appear beside things on hover or keyboard focus. Taps go through to the room. */
+#things button { position: fixed; left: 0; top: 0; z-index: 1; opacity: 0; pointer-events: none; padding: 7px 12px; border: 0; border-radius: 16px; background: var(--paper); font-size: 13.5px; font-weight: 560; white-space: nowrap; }
+#things button.shown, #things button:focus-visible { opacity: 1; }
+#menu { position: fixed; inset: auto; margin: 0; padding: 6px; box-sizing: border-box; min-width: 190px; color: var(--ink); background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 16px; }
+#menu button { display: block; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
+#track { padding-top: 10px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#times { text-align: right; font-variant-numeric: tabular-nums; }
+#player a { display: inline-block; padding: 6px 0; color: inherit; font-weight: 560; }
+.button { display: grid; place-items: center; cursor: pointer; white-space: nowrap; }
+.button:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+#play { flex: 1; font-weight: 560; }
+button:disabled { opacity: .45; cursor: default; }
+
+.help { font-size: 12.5px; color: var(--quiet); padding-bottom: 10px; }
+.help.problem { color: var(--ink); font-weight: 560; }
+.help a { color: inherit; }
+.panel select, .panel input[type=text], .panel button, .panel .button { min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); background: transparent; }
+.panel option { color: #161616; background: #fff; }
+.panel input[type=text] { flex: 1; min-width: 0; font-size: 16px; }
+.panel button { cursor: pointer; white-space: nowrap; }
+.panel input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--ink); }
+#live { appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); cursor: pointer; transition: background .2s; }
+#live::before { content: ''; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: var(--paper); transition: transform .2s; }
+#live:checked { background: var(--ink); }
+#live:checked::before { transform: translateX(18px); }
+
+.message { position: fixed; inset: 0; display: grid; place-content: center; padding: 40px; text-align: center; }
+@media (max-width: 430px) { #clock { font-size: 38px; } #modes span { padding: 0 9px; } .controls { gap: 0; } }
+@media (max-width: 380px) { footer { width: calc(100% - 12px); } #modes span { padding: 0 6px; } .controls button { width: 40px; } }
+/* A phone on its side: text to the left, controls to the right, room in between. */
+@media (max-height: 480px) {
+  body::before, body::after { display: none; }
+  header, footer { transform: none; width: 176px; }
+  header { top: 16px; left: calc(env(safe-area-inset-left) + 20px); grid-template-columns: 1fr; gap: 12px; }
+  header #clock { grid-row: 1; font-size: 38px; }
+  header p:last-child { text-align: left; }
+  footer { bottom: 12px; left: auto; right: calc(env(safe-area-inset-right) + 20px); justify-items: end; text-align: right; }
+  .controls { flex-wrap: wrap; justify-content: flex-end; }
+  #modes { flex-wrap: wrap; justify-content: flex-end; }
+  .panel { inset: 8px 8px auto auto; transform: none; max-height: calc(100dvh - 16px); overflow: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
