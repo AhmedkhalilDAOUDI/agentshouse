@@ -1,138 +1,22 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { parquet, PARQUET, plaster, persian, walnut, woven, print, noise, seeded } from './textures.js';
-import { BAKE_LAYER } from './bake.js';
-import { NOOK, STAIRS } from './routine.js';
+import { V, box, buttoned, cushion, grow, projectUV, rod, tube } from '../kit.js';
+import { noise, persian, print, seeded } from '../textures.js';
+import { NOOK, PIXEL, STAIRS, WALL } from '../size.js';
 
-export const SIZE = 6.4;
-export const HEIGHT = 4;
-const WALL = 0.16;
+// Claude’s studio: the two-level library.
+const { smoothstep, lerp } = THREE.MathUtils;
+const SIZE = 6.4, HEIGHT = 4;
 const ARCH = { x: 1.5, half: 0.95, y0: 1.5, spring: 2.45 };   // over the bed: straight sides, then a half circle
 const TALL = { x0: 4.8, x1: 6.0, y0: 1.36, y1: 3.4 };
-export const SEATED = 1.75;                                    // which way it faces at the desk, and the keyboard with it
-export const DIMMER = { x: 1.447, z: 5.183 };
+const SEATED = 1.75;                                           // which way it faces at the desk, and the keyboard with it
+const DIMMER = { x: 1.447, z: 5.183 };
 export const RUG = { x: 5.24, z: 3.78, w: 2.2, d: 2.95 };
+const CLOTH = ['#5b1d20', '#6e2b26', '#2c3a2f', '#3c4a38', '#27303f', '#39455a', '#8a6a44', '#a98b5f', '#c9b68f', '#93805f', '#4a3024', '#6b4a33', '#1f1b19', '#8b4a30', '#75603f'];
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-
-// Projects texture coordinates from positions so material scale stays constant.
-// `grain` is the axis the texture's u direction follows.
-function projectUV(geometry, scale = 1, grain = 'x') {
-  const p = geometry.attributes.position, n = geometry.attributes.normal;
-  const uv = new Float32Array(p.count * 2);
-  const g = 'xyz'.indexOf(grain);
-  for (let i = 0; i < p.count; i++) {
-    const normal = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
-    const skip = normal.indexOf(Math.max(...normal));
-    const axes = [0, 1, 2].filter((a) => a !== skip);
-    if (axes[1] === g) axes.reverse();
-    uv[i * 2] = p.getComponent(i, axes[0]) * scale;
-    uv[i * 2 + 1] = p.getComponent(i, axes[1]) * scale;
-  }
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return geometry;
-}
-
-const box = (w, h, d, r = 0.008) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
-
-function rod(a, b, radius, radiusEnd = radius, sides = 10) {
-  const geometry = new THREE.CylinderGeometry(radiusEnd, radius, a.distanceTo(b), sides);
-  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()));
-  const mid = a.clone().add(b).multiplyScalar(0.5);
-  return geometry.translate(mid.x, mid.y, mid.z);
-}
-
-const tube = (points, radius, closed = false, segments = 40) =>
-  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.2), segments, radius, 8, closed);
-
-// A soft slab: `profile(x, z)` shapes the top, and the rim rolls down to the base.
-function cushion(w, d, h, profile = () => 0, { rim = 0.05, segments = 48, skirt = 0 } = {}) {
-  const geometry = new THREE.PlaneGeometry(w, d, segments, Math.round(segments * d / w)).rotateX(-Math.PI / 2);
-  const p = geometry.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    const edge = Math.max(0, Math.min(w / 2 - Math.abs(x), d / 2 - Math.abs(z), rim) / rim);
-    const roll = Math.sqrt(1 - (1 - edge) ** 2);
-    p.setY(i, -skirt + (h + skirt + profile(x, z)) * roll);
-  }
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-// Buttoned leather: dimples at each button, with creases running between them.
-const buttoned = (pitch, depth) => (x, z) => {
-  const u = Math.abs(Math.sin((x / pitch) * Math.PI)), v = Math.abs(Math.sin((z / pitch) * Math.PI));
-  return depth * (Math.sqrt(u * v) * 0.55 + Math.min(u, v) * 0.45 - 1);
-};
-
-// Recursive twigs. Calls `twig(a, b, r0, r1)` for each segment and `leaf` at the ends.
-function grow(random, start, direction, length, radius, depth, spread, twig, leaf) {
-  const end = start.clone().addScaledVector(direction, length);
-  twig(start, end, radius, radius * 0.68);
-  if (leaf && depth < 3) for (let i = 0; i < 6; i++) leaf(start.clone().lerp(end, random()), direction);
-  if (!depth) return;
-  const count = random() > 0.45 ? 3 : 2;
-  for (let i = 0; i < count; i++) {
-    const next = direction.clone().add(V((random() - 0.5) * spread.x, (random() - 0.35) * spread.y, (random() - 0.5) * spread.z)).normalize();
-    grow(random, start.clone().lerp(end, i ? 0.45 + random() * 0.5 : 1), next, length * (0.62 + random() * 0.25), radius * 0.62, depth - 1, spread, twig, leaf);
-  }
-}
-
-export function buildRoom({ mobile }) {
-  const root = new THREE.Group();
-  const plasterMaps = plaster(), oak = parquet(), grainMap = walnut(), weave = woven();
-  for (const map of Object.values(oak)) map.repeat.setScalar(1 / (0.32 * PARQUET));
-  const std = (options) => new THREE.MeshStandardMaterial(options);
-  const mat = {
-    // Both sides cast, otherwise sun leaks along the foot of the wall.
-    plaster: std({ ...plasterMaps, bumpScale: 0.5, roughness: 0.95, shadowSide: THREE.DoubleSide }),
-    oak: std({ ...oak, bumpScale: 0.8, roughness: 0.52 }),
-    walnut: std({ map: grainMap, roughness: 0.5, color: 0xf0d2b4 }),
-    panel: std({ map: grainMap, roughness: 0.6, color: 0xa98a70 }),         // the same wood in shadow: case backs and panelling
-    dyed: std({ vertexColors: true, roughness: 0.78 }),                     // books and small things, each with its own colour
-    black: std({ color: 0x17130f, roughness: 0.5, metalness: 0.4 }),
-    leather: std({ color: 0x5a2f1b, roughness: 0.4, bumpMap: weave, bumpScale: 0.25 }),
-    wine: std({ color: 0x6b1f24, roughness: 0.95, bumpMap: weave, bumpScale: 0.7, side: THREE.DoubleSide }),
-    sheet: std({ color: 0xeadfcd, roughness: 0.95, bumpMap: weave, bumpScale: 0.6 }),
-    wool: std({ color: 0xd2bd99, roughness: 1, bumpMap: weave, bumpScale: 2 }),
-    clay: std({ color: 0x9a5c47, roughness: 0.9, bumpMap: weave, bumpScale: 0.8 }),
-    cream: std({ color: 0xd9ccae, roughness: 0.55 }),                       // the plastic of old computers
-    ink: std({ color: 0x3a3532, roughness: 0.8 }),
-    silver: std({ color: 0x9b9da0, roughness: 0.38, metalness: 0.75 }),
-    brass: std({ color: 0xb58d48, roughness: 0.32, metalness: 0.9 }),
-    ceramic: std({ color: 0xa39180, roughness: 0.6 }),
-    pot: std({ ...plasterMaps, roughness: 0.95, color: 0xc98f6c }),
-    leaf: std({ color: 0x5f6e45, roughness: 0.75, side: THREE.DoubleSide }),
-    bark: std({ color: 0x4d4339, roughness: 1 }),
-    twig: std({ color: 0x2e2b29, roughness: 1 }),
-    shade: std({ color: 0x0f5a38, emissive: 0x2f9a5c, emissiveIntensity: 1, roughness: 0.18 }),
-    lava: std({ color: 0xffb27a, emissive: 0xff5a26, emissiveIntensity: 1, roughness: 0.2 }),
-    globe: std({ color: 0xfff4e6, emissive: 0xffe2c0, emissiveIntensity: 1 }),
-    bulb: std({ color: 0xfff0dc, emissive: 0xffd9a8, emissiveIntensity: 1 }),
-  };
-
-  // Static pieces are collected per material and merged, which keeps the six-sided
-  // lamp shadow affordable at night.
-  const batches = new Map();
-  const put = (material, geometry, x = 0, y = 0, z = 0, turn = 0) => {
-    if (turn) geometry.rotateY(turn);
-    geometry.translate(x, y, z);
-    const flat = geometry.index ? geometry.toNonIndexed() : geometry, keep = ['position', 'normal', 'uv', ...(material === 'dyed' ? ['color'] : [])];
-    for (const name of Object.keys(flat.attributes)) if (!keep.includes(name)) flat.deleteAttribute(name);
-    if (!batches.has(material)) batches.set(material, []);
-    batches.get(material).push(flat);
-  };
-  const plank = (w, h, d, grain = 'x', r = 0.006) => projectUV(r ? box(w, h, d, r) : new THREE.BoxGeometry(w, h, d), 0.9, grain);
-  const wood = (w, h, d, x, y, z, grain) => put('walnut', plank(w, h, d, grain), x, y, z);
-  const tint = (geometry, color) => {
-    const { r, g, b } = new THREE.Color(color), n = geometry.attributes.position.count, list = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) list.set([r, g, b], i * 3);
-    return geometry.setAttribute('color', new THREE.BufferAttribute(list, 3));
-  };
-  const lathe = (points, sides = 36) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), sides);
-  // Somewhere to build from: right (u), up (v) and out (w), wherever the piece ends up facing.
-  const frame = (x, y, z, turn = 0) => (material, geometry, u = 0, v = 0, w = 0) => put(material, geometry.translate(u, v, w), x, y, z, turn);
+export function build(kit) {
+  const { root, mat, std, mobile, put, plank, wood, tint, lathe, frame, face, rect, bookcase, panelled, leafAt, mover, lamp } = kit;
+  const library = seeded(8), { shelve, pick } = kit.shelving(library, CLOTH);
 
   /* Shell */
   const archway = (path, grow = 0) => {
@@ -142,95 +26,16 @@ export function buildRoom({ mobile }) {
     path.lineTo(x + r, y0 - grow); path.closePath();
     return path;
   };
-  const oblong = (path, x0, x1, y0, y1) => { path.moveTo(x0, y0); path.lineTo(x0, y1); path.lineTo(x1, y1); path.lineTo(x1, y0); path.closePath(); return path; };
-  const outline = oblong(new THREE.Shape(), 0, SIZE, 0, HEIGHT);
-  outline.holes.push(archway(new THREE.Path()), oblong(new THREE.Path(), TALL.x0, TALL.x1, TALL.y0, TALL.y1));
+  const outline = rect(0, SIZE, 0, HEIGHT);
+  outline.holes.push(archway(new THREE.Path()), rect(TALL.x0, TALL.x1, TALL.y0, TALL.y1, new THREE.Path()));
   put('plaster', projectUV(new THREE.ExtrudeGeometry(outline, { depth: WALL, bevelEnabled: false, curveSegments: 40 }), 0.32), 0, 0, -WALL - 0.003);
   put('plaster', projectUV(new THREE.BoxGeometry(WALL, HEIGHT, SIZE + WALL), 0.32, 'z'), -WALL / 2 - 0.003, HEIGHT / 2, SIZE / 2 - WALL / 2);
-  put('panel', projectUV(new THREE.BoxGeometry(SIZE + WALL, 0.24, SIZE + WALL), 0.5), SIZE / 2 - WALL / 2, -0.123, SIZE / 2 - WALL / 2);
-
-  // The large faces carry the baked sky light on a second set of coordinates.
-  const face = (geometry, wide, tall, material) => {
-    const p = geometry.attributes.position;
-    const uv1 = new Float32Array(p.count * 2), uv = new Float32Array(p.count * 2);
-    for (let i = 0; i < p.count; i++) {
-      uv1[i * 2] = p.getX(i) / wide; uv1[i * 2 + 1] = p.getY(i) / tall;
-      uv[i * 2] = p.getX(i) * 0.32; uv[i * 2 + 1] = p.getY(i) * 0.32;
-    }
-    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geometry.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
-    const mesh = new THREE.Mesh(geometry, material.clone());
-    mesh.receiveShadow = true;
-    root.add(mesh);
-    return mesh;
-  };
   const H = NOOK.height, RISE = H / STAIRS.count, outer = STAIRS.x1;
-  const windowWall = face(new THREE.ShapeGeometry(outline, 40), SIZE, HEIGHT, mat.plaster);
-  const libraryWall = face(new THREE.ShapeGeometry(oblong(new THREE.Shape(), 0, SIZE, 0, HEIGHT)), SIZE, HEIGHT, mat.plaster);
-  libraryWall.rotation.y = Math.PI / 2; libraryWall.position.z = SIZE;
-  const floor = face(new THREE.ShapeGeometry(oblong(new THREE.Shape(), 0, SIZE, 0, SIZE)), SIZE, SIZE, mat.oak);
-  floor.rotation.x = -Math.PI / 2; floor.position.z = SIZE;
+  face(outline, 'plaster', { at: V(0, 0, 0), u: V(SIZE, 0, 0), v: V(0, HEIGHT, 0) });
+  face(rect(0, SIZE, 0, HEIGHT), 'plaster', { at: V(0, 0, SIZE), u: V(0, 0, -SIZE), v: V(0, HEIGHT, 0) });
+  face(rect(0, SIZE, 0, SIZE), 'oak', { at: V(0, 0, SIZE), u: V(SIZE, 0, 0), v: V(0, 0, -SIZE) });
   const deckShape = new THREE.Shape([[0, 0], [NOOK.x, 0], [NOOK.x, NOOK.z - STAIRS.z], [outer, NOOK.z - STAIRS.z], [outer, NOOK.z], [0, NOOK.z]].map(([x, y]) => new THREE.Vector2(x, y)));
-  const deckTop = face(new THREE.ShapeGeometry(deckShape), outer, NOOK.z, mat.oak);
-  deckTop.rotation.x = -Math.PI / 2; deckTop.position.set(0, H, NOOK.z);
-  const surfaces = [
-    { mesh: windowWall, origin: V(0, 0, 0.004), u: V(SIZE, 0, 0), v: V(0, HEIGHT, 0), normal: V(0, 0, 1) },
-    { mesh: libraryWall, origin: V(0.004, 0, SIZE), u: V(0, 0, -SIZE), v: V(0, HEIGHT, 0), normal: V(1, 0, 0) },
-    { mesh: floor, origin: V(0, 0.004, SIZE), u: V(SIZE, 0, 0), v: V(0, 0, -SIZE), normal: V(0, 1, 0) },
-    { mesh: deckTop, origin: V(0, H + 0.004, NOOK.z), u: V(outer, 0, 0), v: V(0, 0, -NOOK.z), normal: V(0, 1, 0) },
-  ];
-
-  /* Joinery */
-  const library = seeded(8);
-  const CLOTH = ['#5b1d20', '#6e2b26', '#2c3a2f', '#3c4a38', '#27303f', '#39455a', '#8a6a44', '#a98b5f', '#c9b68f', '#93805f', '#4a3024', '#6b4a33', '#1f1b19', '#8b4a30', '#75603f'];
-  const pick = (list) => list[(library() * list.length) | 0];
-  // Fills a shelf the way people do: runs, sets, a lean, a few lying flat, some air.
-  const shelve = (at, u0, u1, v, clear, front) => {
-    let u = u0 + library() * 0.02;
-    while (u < u1 - 0.03) {
-      const kind = library();
-      if (kind < 0.12 && u1 - u > 0.24) {
-        const wide = 0.17 + library() * 0.05;
-        for (let i = 0, n = 2 + ((library() * 3) | 0), y = v; i < n; i++) {
-          const thick = 0.022 + library() * 0.018;
-          at('dyed', tint(new THREE.BoxGeometry(wide - i * 0.012, thick, 0.15), pick(CLOTH)), u + wide / 2 + (library() - 0.5) * 0.014, y + thick / 2, front - 0.09);
-          at('dyed', tint(new THREE.BoxGeometry(wide - i * 0.012 - 0.006, thick * 0.7, 0.002), '#d9ccae'), u + wide / 2, y + thick / 2, front - 0.0145);
-          y += thick;
-        }
-        u += wide + 0.012;
-        continue;
-      }
-      if (kind < 0.18) { u += 0.03 + library() * 0.05; continue; }
-      const set = library() < 0.35, cloth = pick(CLOTH), height = clear * (0.62 + library() * 0.28), width = 0.018 + library() * 0.018;
-      for (let i = 0, n = 4 + ((library() * 8) | 0); i < n; i++) {
-        const thick = set ? width : 0.015 + library() * 0.024, tall = set ? height : clear * (0.6 + library() * 0.32), deep = 0.15 + library() * 0.03;
-        if (u + thick > u1) return;
-        const color = set ? cloth : pick(CLOTH), back = front - (set ? 0.02 : 0.012 + library() * 0.02);
-        at('dyed', tint(new THREE.BoxGeometry(thick, tall, deep), color), u + thick / 2, v + tall / 2, back - deep / 2);
-        if (set || library() > 0.5) for (const y of [0.16, 0.8]) at('dyed', tint(new THREE.BoxGeometry(thick * 0.94, 0.006, 0.002), color === '#c9b68f' ? '#6e2b26' : '#b99a5e'), u + thick / 2, v + tall * y, back + 0.0006);
-        u += thick + 0.0012;
-      }
-    }
-  };
-  // An open case: uprights, shelves, a dark back. `cell` fills each opening.
-  const bookcase = (at, { width, height, depth, bays, rows, side = 0.045, board = 0.026 }, cell) => {
-    at('panel', plank(width, height, 0.014, 'y', 0), width / 2, height / 2, 0.008);
-    const step = (width - side) / bays, rise = (height - board) / rows;
-    for (let i = 0; i <= bays; i++) {
-      at('walnut', plank(side, height, depth, 'y'), side / 2 + i * step, height / 2, depth / 2);
-      at('walnut', plank(side + 0.018, height, 0.014, 'y', 0.004), side / 2 + i * step, height / 2, depth + 0.006);
-    }
-    for (let j = 0; j <= rows; j++) at('walnut', plank(width - 0.01, board, depth - 0.012, 'x', 0), width / 2, board / 2 + j * rise, depth / 2);
-    for (let i = 0; i < bays; i++) for (let j = 0; j < rows; j++) cell(side + i * step + 0.004, (i + 1) * step - 0.004, board + j * rise, rise - board, i, j);
-  };
-  // A raised frame, for doors, drawer fronts and panelling.
-  const panelled = (at, w, h, u, v, z, rail = 0.032) => {
-    at('walnut', plank(w, h, 0.012, 'y', 0.003), u, v, z);
-    for (const s of [-1, 1]) {
-      at('walnut', plank(w, rail, 0.012, 'x', 0.004), u, v + s * (h - rail) / 2, z + 0.01);
-      at('walnut', plank(rail, h, 0.012, 'y', 0.004), u + s * (w - rail) / 2, v, z + 0.01);
-    }
-  };
+  face(deckShape, 'oak', { at: V(0, H, NOOK.z), u: V(outer, 0, 0), v: V(0, 0, -NOOK.z) });
 
   /* The library: cupboards below, books to the ceiling, along the whole of one wall */
   const TOP = HEIGHT - 0.1, base = 0.62, long = SIZE - NOOK.z - 0.02, deep = 0.32;
@@ -628,14 +433,7 @@ export function buildRoom({ mobile }) {
   put('brass', box(0.026, 0.044, 0.01, 0.003), 4.28, 0.235, 0.038);
 
   /* Plants */
-  const plantRandom = seeded(5);
-  const leafAt = (at, along, long, wide, loose) => {
-    const leaf = new THREE.PlaneGeometry(wide, long, 1, 3), p = leaf.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (Math.abs(p.getY(i)) > long * 0.4 ? 0.25 : 1), p.getY(i), -((p.getY(i) / long) ** 2) * long * 0.6);
-    leaf.computeVertexNormals();
-    leaf.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), along.clone().add(V(plantRandom() - 0.5, plantRandom() - 0.4, plantRandom() - 0.5).multiplyScalar(loose)).normalize()));
-    put('leaf', leaf, at.x, at.y, at.z);
-  };
+  const plantRandom = kit.plantRandom;
   const tree = V(0.72, 0, 6.02);
   put('pot', projectUV(lathe([[0, 0], [0.16, 0], [0.2, 0.2], [0.215, 0.32], [0.225, 0.325], [0.225, 0.36], [0.2, 0.36], [0.195, 0.33], [0, 0.33]], 48), 0.8), tree.x, 0, tree.z);
   put('bark', new THREE.CylinderGeometry(0.195, 0.195, 0.01, 32), tree.x, 0.335, tree.z);
@@ -688,28 +486,51 @@ export function buildRoom({ mobile }) {
   grow(random, V(1.0, 0.8, -0.3), V(0.06, 1, 0).normalize(), 1.0, 0.05, 6, V(2.1, 1.3, 0.05), outdoor);
   grow(random, V(6.1, 1.0, -0.28), V(-0.35, 1, 0).normalize(), 0.8, 0.03, 6, V(1.9, 1.3, 0.05), outdoor);
 
-  /* Assemble */
-  const emitters = new Set(['globe', 'bulb', 'shade', 'lava']);
-  for (const [name, list] of batches) {
-    const mesh = new THREE.Mesh(mergeGeometries(list), mat[name]);
-    mesh.castShadow = !emitters.has(name);
-    mesh.receiveShadow = !emitters.has(name);
-    if (mesh.castShadow) mesh.layers.enable(BAKE_LAYER);
-    root.add(mesh);
+  // Poufs for whoever comes to listen
+  for (const [x, z, tone] of [[5.0, 4.78, 'wine'], [4.15, 4.92, 'clay'], [5.84, 4.88, 'wool']]) {
+    put(tone, projectUV(lathe([[0, 0.3], [0.13, 0.302], [0.2, 0.285], [0.235, 0.24], [0.245, 0.16], [0.235, 0.06], [0.2, 0.025], [0, 0.022]].reverse(), 40), 5), x, 0, z);
+    put('leather', projectUV(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 20), 4), x, 0.303, z);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); put('leather', tube([V(c * 0.03, 0.305, s * 0.03), V(c * 0.2, 0.289, s * 0.2), V(c * 0.249, 0.16, s * 0.249), V(c * 0.2, 0.028, s * 0.2)], 0.0035, false, 12), x, 0, z); }
   }
-  for (const group of [chair, record, tonearm, clock, duvet]) {
-    group.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.layers.enable(BAKE_LAYER); } });
-    root.add(group);
-  }
-  root.add(picture, pile, screen);
+
+  /* Lights and what moves */
+  for (const { x, y, z } of bulbsAt) lamp(x + (z < 1 ? 0 : 0.1), y, z + (z < 1 ? 0.1 : 0), { group: 'wall' });
+  const glare = lamp(desk.x + 0.02 + Math.sin(SCREEN) * 0.3, desk.y + 0.32, 4.4 + Math.cos(SCREEN) * 0.3, { color: 0x9fffc0, power: 0.35, reach: 1.6, group: 'screen' });
+  lamp(lampX, desk.y + 0.3, lampZ, { color: 0xffd3a1, power: 0.9, reach: 2.6, group: 'desk' });
+  screen.userData.shine = true;
+  for (const piece of [chair, record, tonearm, clock, duvet, picture, pile]) mover(piece);
+  root.add(screen);
 
   return {
-    root, surfaces, mat, chair, seat, duvet, record, tonearm, screenMaterial, type, globeAt, bulbsAt,
-    deskLampAt: V(lampX, desk.y + 0.33, lampZ), screenAt: V(desk.x + 0.02 + Math.sin(SCREEN) * 0.3, desk.y + 0.32, 4.4 + Math.cos(SCREEN) * 0.3),
-    window: { x0: ARCH.x - ARCH.half, x1: TALL.x1, y0: TALL.y0, y1: TALL.y1 },
-    setClock(minutes) {
+    rugs: [[RUG.x, RUG.z, RUG.w / 2, RUG.d / 2, 0.02]],
+    record, tonearm, globeAt, window: { x0: ARCH.x - ARCH.half, x1: TALL.x1, y0: TALL.y0, y1: TALL.y1 },
+    // Its lamps differ: the wall lamps stay on low as a night light, and the banker’s lamp shines by itself.
+    lighting({ env, dim, on }) {
+      const lamps = env.lamps * dim, level = Math.max(dim * 0.75, lamps);
+      for (const item of kit.lamps) item.level = item.group === 'wall' ? env.lamps * (0.22 + 0.78 * dim) * on.wall : item.group === 'desk' ? on.desk * (0.25 + 0.75 * dim) : 0;
+      glare.level = screenMaterial.emissiveIntensity * (1 - env.day * 0.7);
+      mat.shade.emissiveIntensity = (0.12 + 0.5 * lamps) * on.desk;
+      mat.lava.emissiveIntensity = 0.25 + 1.1 * (1 - env.day);
+      mat.globe.emissiveIntensity = 0.03 + (0.09 + 0.95 * level) * on.floor;
+      mat.bulb.emissiveIntensity = 0.05 + (0.4 + 1.3 * level) * on.wall;
+      return 7.5 * lamps * on.floor;                       // the standing globe, the one lamp with real shadows
+    },
+    clock(minutes) {
       minuteHand.rotation.z = -(minutes % 60) / 60 * Math.PI * 2;
       hourHand.rotation.z = -(minutes % 720) / 720 * Math.PI * 2;
     },
+    // Furniture that answers to whoever is using it. Empty places get settled 0.
+    stations: {
+      desk({ settled, busy, dt }) {
+        const swivel = smoothstep(settled, 0.38, 0.72), rollIn = smoothstep(settled, 0.7, 0.95);
+        chair.position.x = lerp(0.76, 1.08, rollIn);
+        seat.rotation.y = lerp(2.1, SEATED, swivel);        // parked facing whoever comes to sit down
+        seat.position.y = swivel * PIXEL;                   // up one notch, to reach the keys
+        screenMaterial.emissiveIntensity = lerp(0.3, 1.15, rollIn);   // dims when nobody is there
+        if (busy) type(dt * busy);
+      },
+      bed({ settled, breathe }) { duvet.morphTargetInfluences[0] = smoothstep(settled, 0.5, 0.95) * (1 + breathe * 0.015); },
+    },
+    seatAt: (out) => out.set(chair.position.x, 0.524 + seat.position.y, chair.position.z), seatYaw: () => seat.rotation.y,
   };
 }

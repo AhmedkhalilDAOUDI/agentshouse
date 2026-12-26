@@ -1,5 +1,5 @@
 {
-  "name": "claudes-room",
+  "name": "agentshouse",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,7 @@
     "start": "vite build && vite preview",
     "phone": "vite build && vite preview --host",
     "status": "node scripts/status.js",
+    "event": "node scripts/event.js",
     "test": "node --test"
   },
   "dependencies": {

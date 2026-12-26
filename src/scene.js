@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildRoom, SIZE, HEIGHT } from './room.js';
+import { buildHouse } from './house.js';
 import { bakeSkyLight } from './bake.js';
 
 const AZIMUTH = Math.PI / 4, POLAR = THREE.MathUtils.degToRad(60);
 
-export function createScene(canvas, { mobile }) {
+// The house, its light and the camera.
+export function createScene(canvas, plan, { mobile, margins = () => [100, 196, 0, 0] }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -19,27 +20,28 @@ export function createScene(canvas, { mobile }) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   pmrem.dispose();
 
-  const room = buildRoom({ mobile });
-  scene.add(room.root);
+  const house = buildHouse(plan, { mobile }), { width, depth, zones } = plan, reach = Math.hypot(width, depth) / 2 + 2;
+  scene.add(house.root);
 
   // Ground: receives the room's shadow, plus a soft baked contact shadow.
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16 }));
   // Only the sun reaches the ground; without this the indoor lamp would cast through the walls.
   ground.material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmask_pars_fragment>', THREE.ShaderChunk.shadowmask_pars_fragment.replace(/NUM_POINT_LIGHT_SHADOWS/g, '0'));
   };
   ground.position.y = -0.245;
   ground.receiveShadow = true;
-  const contact = new THREE.Mesh(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.3, toneMapped: false, depthWrite: false }));
-  contact.position.set(SIZE / 2, -0.242, SIZE / 2);
+  const SPREAD = reach * 3;
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(SPREAD, SPREAD).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.3, toneMapped: false, depthWrite: false }));
+  contact.position.set(width / 2, -0.242, depth / 2);
   contact.geometry.setAttribute('uv1', contact.geometry.attributes.uv);
   scene.add(ground, contact);
 
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const surfaces = [...room.surfaces, {
-    mesh: contact, normal: V(0, 1, 0), u: V(20, 0, 0), v: V(0, 0, -20), origin: V(SIZE / 2 - 10, -0.242, SIZE / 2 + 10),
+  const surfaces = [...house.surfaces, {
+    mesh: contact, normal: V(0, 1, 0), u: V(SPREAD, 0, 0), v: V(0, 0, -SPREAD), origin: V(width / 2 - SPREAD / 2, -0.242, depth / 2 + SPREAD / 2),
   }];
-  const maps = bakeSkyLight(renderer, scene, surfaces, mobile ? 64 : 128);
+  const maps = bakeSkyLight(renderer, scene, surfaces, { centre: V(width / 2, 1, depth / 2), reach, samples: mobile ? 56 : 112, size: mobile ? 256 : 512 });
   surfaces.forEach(({ mesh }, i) => {
     if (mesh === contact) {
       mesh.material.alphaMap = maps[i];
@@ -54,111 +56,137 @@ export function createScene(canvas, { mobile }) {
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(mobile ? 2048 : 4096);
-  Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
-  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 5;
-  sun.target.position.set(SIZE / 2, HEIGHT / 3, SIZE / 2);
-  const globe = new THREE.PointLight(0xffd2a0, 1, 0, 2);
-  globe.position.copy(room.globeAt);
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.012; sun.shadow.radius = 5;
+  // The one lamp with shadows of its own: the globe in the studio. Every other lamp belongs to its
+  // room’s materials, see lamps.js.
+  const globe = new THREE.PointLight(0xffd2a0, 1, 9, 2), studio = Object.values(house.rooms).find((room) => room.globeAt);
+  if (studio) globe.position.copy(studio.globeAt).add(studio.kit.root.position);
   globe.castShadow = true;
   globe.shadow.mapSize.setScalar(mobile ? 512 : 1024);
-  globe.shadow.camera.near = 0.16; globe.shadow.camera.far = 10;
+  globe.shadow.camera.near = 0.16; globe.shadow.camera.far = 9;
   globe.shadow.bias = -0.003; globe.shadow.normalBias = 0.03; globe.shadow.radius = 5;
-  const bulbs = room.bulbsAt.map((at) => { const bulb = new THREE.PointLight(0xffc98f, 1, 0, 2); bulb.position.copy(at); bulb.position[at.z < 1 ? 'z' : 'x'] += 0.1; return bulb; });
-  const screen = new THREE.PointLight(0x9fffc0, 1, 1.6, 2);
-  screen.position.copy(room.screenAt);
-  const desk = new THREE.SpotLight(0xffd3a1, 1, 0, 0.95, 0.75, 2);
-  desk.position.copy(room.deskLampAt); desk.target.position.set(1.5, 0.7, 5.1);
-  scene.add(sky, sun, sun.target, globe, ...bulbs, screen, desk, desk.target);
+  scene.add(sky, sun, sun.target, globe);
 
   // The two shadow maps take turns, one per frame.
   sun.shadow.autoUpdate = globe.shadow.autoUpdate = false;
   let lampShadow = true, frame = 0;
+  const heading = V(0, 1, 0);
 
-  // `on` holds how far each lamp is switched on, 0 to 1, on top of the automatic level.
-  function light(env, dim, on) {
-    const lamps = env.lamps * dim;
+  // `on[room][lamp]` holds how far each lamp is switched on, 0 to 1, on top of the automatic
+  // level. `dims[room]` is how far the room is lit at all: it sinks when its owner sleeps.
+  function light(env, dims, on) {
     scene.background.setRGB(...env.background, THREE.SRGBColorSpace);
     sun.color.setRGB(...env.sunColor);
     sun.intensity = env.sun * 6;
-    sun.position.set(...env.direction).normalize().multiplyScalar(15).add(sun.target.position);
+    heading.set(...env.direction).normalize();
     sky.color.setRGB(...env.skyColor);
-    sky.intensity = env.sky * (0.62 + 0.2 * env.day) + (1 - dim) * (1 - env.day) * 0.2;   // eyes adjust once the lamps are out
+    sky.intensity = env.sky * (0.62 + 0.2 * env.day);
     scene.environmentIntensity = 0.03 + env.sky * 0.2;
     ground.material.opacity = 0.18 * Math.min(1, env.sun * 1.4) * env.day;
     contact.material.opacity = 0.18 + 0.12 * env.day;
-    globe.intensity = 7.5 * lamps * on.floorLamp;
-    for (const bulb of bulbs) bulb.intensity = 1.6 * env.lamps * (0.22 + 0.78 * dim) * on.wallLamp;   // stays on low as a night light
-    desk.intensity = on.deskLamp;
-    screen.intensity = 0.35 * room.screenMaterial.emissiveIntensity * (1 - env.day * 0.7);
-    room.mat.shade.emissiveIntensity = (0.12 + 0.5 * lamps) * on.deskLamp;
-    lampShadow = lamps * on.floorLamp > 0.1;
-    room.mat.lava.emissiveIntensity = 0.25 + 1.1 * (1 - env.day);
-    room.mat.globe.emissiveIntensity = 0.03 + (0.09 + 0.95 * Math.max(dim * 0.75, lamps)) * on.floorLamp;
-    room.mat.bulb.emissiveIntensity = 0.05 + (0.4 + 1.3 * Math.max(dim * 0.75, lamps)) * on.wallLamp;
+    for (const [id, room] of Object.entries(house.rooms)) {
+      const dim = dims[id] ?? 1, lamps = on[id] ?? {};
+      if (room.lighting) { globe.intensity = room.lighting({ env, dim, on: lamps }); lampShadow = globe.intensity > 0.7; }
+      else {
+        const level = (group) => env.lamps * (0.12 + 0.88 * dim) * (id === 'hall' ? on[group]?.room ?? 1 : lamps[group] ?? 1);
+        for (const lamp of room.kit.lamps) lamp.level = level(lamp.group);
+        for (const { material, group, low, high } of room.kit.glows) material.emissiveIntensity = low + (high - low) * level(group);
+        room.shine?.({ env, dim, level });
+      }
+      room.kit.light.update();
+    }
   }
 
-  // Lower the resolution a step whenever a second of frames averages under about 48 a second.
-  let ratio = renderer.getPixelRatio(), frames = 0, spent = 0, previous = 0;
+  // Resolution gives way before smoothness does. The target is the display’s own rate, read from
+  // the shortest steady gaps of the last few seconds: 60 a second on most, up to 120 where the
+  // screen can. It drops a step when a second of frames runs late, and climbs back when there has
+  // been room for a while, waiting longer after every climb that did not hold. Where a smaller
+  // picture is no faster (a browser that saves power at 30, say) it goes back to the sharp one.
+  const full = renderer.getPixelRatio(), gaps = [], shortest = [];
+  let ratio = full, previous = 0, budget = 1 / 60, calmFor = 0, patience = 4, climbed = -1e9, began = null, holdUntil = 0, hold = 60000;
+  const setRatio = (next) => { renderer.setPixelRatio(ratio = next); };
   function keepSmooth() {
     const now = performance.now(), dt = (now - previous) / 1000;
     previous = now;
-    if (dt > 0.4) return;   // a background tab says nothing about steady speed
-    frames++; spent += dt;
-    if (spent < 1) return;
-    if (spent / frames > 0.021 && ratio > 1) renderer.setPixelRatio(ratio = Math.max(1, ratio - 0.25));
-    frames = spent = 0;
+    if (dt > 0.4) { gaps.length = 0; return; }   // a background tab says nothing about steady speed
+    gaps.push(dt);
+    const total = gaps.reduce((a, b) => a + b);
+    if (total < 1) return;
+    const average = total / gaps.length;
+    shortest.push(gaps.toSorted((a, b) => a - b)[Math.floor(gaps.length * 0.3)]); if (shortest.length > 6) shortest.shift();
+    budget = THREE.MathUtils.clamp(shortest.toSorted((a, b) => a - b)[Math.floor(shortest.length / 2)], 1 / 120, 1 / 60);
+    gaps.length = 0;
+    const late = average > budget * 1.18, floor = Math.min(full, average > 1.18 / 60 ? 1 : 1.5);   // past 60 it never gets blurry for speed
+    if (!late) {
+      began = null;
+      if (ratio < full && ++calmFor >= patience) { calmFor = 0; climbed = now; setRatio(Math.min(full, ratio + 0.25)); }
+      return;
+    }
+    calmFor = 0;
+    if (now < holdUntil) return;
+    if (ratio > floor) { began ??= { average, ratio }; if (now - climbed < 5000) patience = Math.min(120, patience * 2); setRatio(Math.max(floor, ratio - 0.25)); }
+    else if (began && average > began.average * 0.9) { setRatio(began.ratio); began = null; holdUntil = now + hold; hold = Math.min(6e5, hold * 2); }
   }
 
   /* Camera */
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 80);
-  const centre = V(SIZE / 2 - 0.05, 1.3, SIZE / 2 - 0.05);
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 160);
+  const centre = V(width / 2, 0.6, depth / 2);
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(centre);
-  camera.position.setFromSphericalCoords(24, POLAR, AZIMUTH).add(centre);
+  camera.position.setFromSphericalCoords(50, POLAR, AZIMUTH).add(centre);
   Object.assign(controls, {
-    enableDamping: true, dampingFactor: 0.07, enablePan: false, rotateSpeed: 0.55, minZoom: 0.8, maxZoom: 5,
+    enableDamping: true, dampingFactor: 0.07, enablePan: false, rotateSpeed: 0.55, minZoom: 0.8, maxZoom: 14,
     minAzimuthAngle: AZIMUTH - 0.6, maxAzimuthAngle: AZIMUTH + 0.45, minPolarAngle: 0.92, maxPolarAngle: 1.36,
   });
   controls.update();
 
-  // How much of the screen the room covers from the starting angle, in world units.
-  const extent = (() => {
-    const right = V(0, 0, 0), top = V(0, 0, 0), xs = [], ys = [];
-    camera.updateMatrixWorld();
-    camera.matrixWorld.extractBasis(right, top, V(0, 0, 0));
-    for (const x of [-0.16, SIZE]) for (const y of [-0.24, HEIGHT]) for (const z of [-0.16, SIZE]) {
-      if (y > 0 && x > 0 && z > 0) continue;   // the open front corner has no walls
-      const p = V(x, y, z).sub(centre); xs.push(p.dot(right)); ys.push(p.dot(top));
-    }
-    const low = Math.min(...ys), high = Math.max(...ys);
+  // How much of the screen a set of points covers from the starting angle, in world units.
+  camera.updateMatrixWorld();
+  const right = V(0, 0, 0), top = V(0, 0, 0); camera.matrixWorld.extractBasis(right, top, V(0, 0, 0));
+  const covers = (points, middle) => {
+    const xs = points.map((p) => p.clone().sub(middle).dot(right)), ys = points.map((p) => p.clone().sub(middle).dot(top)), low = Math.min(...ys), high = Math.max(...ys);
     return { wide: 2 * Math.max(...xs.map(Math.abs)), tall: high - low, middle: (high + low) / 2 };
-  })();
+  };
+  const walls = Object.values(zones).filter((zone) => zone.height).flatMap(({ box: [x0, x1, z0, z1], height, side }) => (side === 'north' ? [V(x1, height, 0)] : side === 'west' ? [V(0, height, z1)] : [V(0, height, 0), V(x1, height, 0), V(0, height, z1)]));
+  const extent = covers([...plan.outline.slice(1).map(([x, z]) => V(x, -0.24, z)), ...walls], centre);
+  let frameHeight = 1, shown = [100, 196, 0, 0], wantedZoom = null, focus = null;
 
+  // The free part of the screen is not in its middle, and the house is taller on one side of its
+  // centre. Close up, only the first of those still counts.
+  function centreView() {
+    const near = focus ? THREE.MathUtils.smoothstep(camera.zoom, 1.05, 1.9) : 0, middle = THREE.MathUtils.lerp(extent.middle, 0, near) + (shown[0] - shown[1]) / 2 / innerHeight * frameHeight / camera.zoom;
+    const wide = frameHeight * innerWidth / innerHeight, aside = (shown[3] - shown[2]) / 2 / innerWidth * wide / camera.zoom;
+    camera.left = aside - wide / 2; camera.right = aside + wide / 2;
+    camera.top = middle + frameHeight / 2; camera.bottom = middle - frameHeight / 2; camera.updateProjectionMatrix();
+  }
   function resize() {
     const w = innerWidth, h = innerHeight, aspect = w / h;
     // Fit the room between the clock and the controls. On a phone held sideways they sit beside it.
-    const [above, below] = h <= 480 ? [10, 10] : [100, 128];
-    const height = Math.max(extent.tall * h / (h - above - below), extent.wide * 1.02 / aspect);
-    const middle = extent.middle + (above - below) / 2 / h * height;
-    camera.top = middle + height / 2; camera.bottom = middle - height / 2;
-    camera.left = -height * aspect / 2; camera.right = height * aspect / 2;
-    camera.updateProjectionMatrix();
+    const [above, below, left, right] = shown = margins();
+    frameHeight = Math.max(extent.tall * h / (h - above - below), extent.wide * 1.02 / aspect * w / (w - left - right));
+    centreView();
     renderer.setSize(w, h, false);
   }
   addEventListener('resize', resize);
   resize();
 
-  // Zooming in slides the view from the whole room to whoever lives there.
-  let wantedZoom = null;
+  // Something to look at: the whole house, or a point that can move, with a zoom that suits it.
+  // Zooming out always slides back to the house.
   const goal = V(0, 0, 0), step = V(0, 0, 0);
-  function view(dt, subject) {
+  const fit = (box, tall) => {   // zoom that shows a room between the clock and the controls
+    const [x0, x1, z0, z1] = box, middle = V((x0 + x1) / 2, tall / 2, (z0 + z1) / 2), c = covers([V(x0, 0, z1), V(x1, 0, z1), V(x1, 0, z0), V(x0, tall, z0), V(x1, tall, z0), V(x0, tall, z1)], middle);
+    return Math.min(frameHeight * (innerHeight - shown[0] - shown[1]) / innerHeight / c.tall, frameHeight * (innerWidth - shown[2] - shown[3]) / innerHeight / c.wide) * 0.98;
+  };
+  function view(dt) {
     if (wantedZoom) {
       camera.zoom += (wantedZoom - camera.zoom) * (1 - Math.exp(-dt * 4));
       if (Math.abs(wantedZoom - camera.zoom) < 0.01) wantedZoom = null;
-      camera.updateProjectionMatrix();
     }
-    goal.lerpVectors(centre, subject, THREE.MathUtils.smoothstep(camera.zoom, 1.1, 2.4));
-    step.subVectors(goal, controls.target).multiplyScalar(1 - Math.exp(-dt * 5));
+    centreView();
+    goal.copy(centre);
+    if (focus) goal.lerp(focus.at(), THREE.MathUtils.smoothstep(camera.zoom, 1.05, 1.9));
+    step.subVectors(goal, controls.target).multiplyScalar(1 - Math.exp(-dt * (focus?.live ? 5 : 3.5)));
     controls.target.add(step); camera.position.add(step);
     controls.update();
   }
@@ -186,7 +214,9 @@ export function createScene(canvas, { mobile }) {
   });
 
   return {
-    renderer, scene, camera, controls, room, light, view,
+    renderer, scene, camera, controls, house, light, view, fit, margins: () => shown, get pace() { return { ratio, full, target: Math.round(1 / budget) }; },
+    look(next, zoom) { focus = next; if (zoom) wantedZoom = THREE.MathUtils.clamp(zoom, controls.minZoom, controls.maxZoom); },
+    get zooming() { return wantedZoom !== null; },
     onTap(callback) { tapped = callback; },
     zoomTo(zoom) { wantedZoom = THREE.MathUtils.clamp(zoom, controls.minZoom, controls.maxZoom); },
     turn(around, tilt) {
@@ -197,6 +227,13 @@ export function createScene(canvas, { mobile }) {
     render() {
       const first = frame++ === 0;
       sun.shadow.needsUpdate = first || frame % 2 === 0;
+      if (sun.shadow.needsUpdate) {   // the sun’s shadows cover what is in view, so they get finer up close
+        const cover = Math.min(reach, Math.max(4, Math.hypot(camera.right - camera.left, camera.top - camera.bottom) / camera.zoom * 0.62)), texel = cover * 2 / sun.shadow.mapSize.x;
+        const at = sun.target.position.lerpVectors(centre, controls.target, THREE.MathUtils.smoothstep(camera.zoom, 1, 2));
+        for (const axis of ['x', 'y', 'z']) at[axis] = Math.round(at[axis] / texel) * texel;
+        sun.position.copy(at).addScaledVector(heading, 32);
+        const c = sun.shadow.camera; if (c.right !== cover) { Object.assign(c, { left: -cover, right: cover, top: cover, bottom: -cover }); c.updateProjectionMatrix(); }
+      }
       globe.shadow.needsUpdate = first || (lampShadow && frame % 4 === 1);
       renderer.render(scene, camera);
       keepSmooth();

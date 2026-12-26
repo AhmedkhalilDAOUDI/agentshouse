@@ -11,11 +11,11 @@ const SPIN = 33.33 / 60 * Math.PI * 2;
 export function createDeck({ record, tonearm }, changed, began = () => {}) {
   const audio = new Audio();
   audio.preload = 'metadata';
-  let url = null, on = false, paused = false, swing = REST, lift = 0, speed = 0, problem = '', title = '', fresh = false;
+  let url = null, on = false, paused = false, swing = REST, lift = 0, speed = 0, problem = '', title = '', fresh = false, auto = false;
 
   const silence = () => { audio.pause(); };
   function sound() {
-    if (!url) return;
+    if (!url || auto) return;
     audio.play().catch((error) => {
       if (error.name === 'AbortError') return;   // paused or replaced before it began
       paused = true;
@@ -23,7 +23,7 @@ export function createDeck({ record, tonearm }, changed, began = () => {}) {
       changed();
     });
   }
-  function stop() { on = paused = fresh = false; silence(); changed(); }
+  function stop() { on = paused = fresh = auto = false; silence(); changed(); }
 
   audio.addEventListener('ended', stop);
   audio.addEventListener('error', () => { if (url) { URL.revokeObjectURL(url); url = null; title = ''; problem = 'This browser can’t play that file. Try another.'; stop(); } });
@@ -37,6 +37,7 @@ export function createDeck({ record, tonearm }, changed, began = () => {}) {
     audio, stop,
     get on() { return on; },
     get paused() { return paused; },
+    get auto() { return auto; },   // the residents put it on themselves: never with your sound
     get starting() { return on && fresh && !paused; },   // needle down, sound not heard yet: can take a second or two
     get problem() { return problem; },
     get title() { return title; },
@@ -54,7 +55,7 @@ export function createDeck({ record, tonearm }, changed, began = () => {}) {
     // Browsers only allow sound that starts with a click, and the needle lands seconds
     // later, so the click itself starts and stops the player once.
     unlock() { problem = ''; if (url) { audio.play().catch(() => {}); audio.pause(); audio.currentTime = 0; } },
-    start() { on = true; paused = false; fresh = Boolean(url); if (url) audio.currentTime = 0; sound(); changed(); },
+    start(byThemselves = false) { on = true; paused = false; auto = byThemselves; fresh = Boolean(url) && !auto; if (url && !auto) audio.currentTime = 0; sound(); changed(); },
     toggle() {
       if (!on) return;
       paused = !paused; problem = '';
@@ -67,7 +68,7 @@ export function createDeck({ record, tonearm }, changed, began = () => {}) {
       const turning = (on && !paused) || (hand !== null && !on && hand > 0.1);
       speed = calm ? 0 : damp(speed, turning ? SPIN : 0, 2.2, dt);
       record.rotation.y -= speed * dt;
-      const groove = lerp(START, END, this.duration ? audio.currentTime / audio.duration : 0);
+      const groove = lerp(START, END, this.duration && !auto ? audio.currentTime / audio.duration : 0);
       if (on) { swing = calm ? groove : damp(swing, groove, 6, dt); lift = calm ? 0 : damp(lift, 0, 10, dt); }
       else if (hand !== null) {
         lift = calm ? 0 : smoothstep(hand, 0.2, 0.36) * (1 - smoothstep(hand, 0.66, 0.84));

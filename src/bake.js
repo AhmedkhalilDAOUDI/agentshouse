@@ -3,27 +3,27 @@ import * as THREE from 'three';
 export const BAKE_LAYER = 1;
 
 // Measures how much open sky each surface sees and returns one greyscale map per
-// surface. Runs once at load: `samples` depth renders from across the sky.
-export function bakeSkyLight(renderer, scene, surfaces, samples = 96, size = 512) {
-  const depth = new THREE.WebGLRenderTarget(1024, 1024, { depthTexture: new THREE.DepthTexture(1024, 1024) });
-  const camera = new THREE.OrthographicCamera(-7, 7, 7, -7, 0.1, 30);
+// surface. Runs once at load: `samples` depth renders from across the sky. `centre` and
+// `reach` say where the house is and how far it extends from there.
+export function bakeSkyLight(renderer, scene, surfaces, { centre, reach, samples = 96, size = 512 }) {
+  const depth = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: new THREE.DepthTexture(2048, 2048) });
+  const camera = new THREE.OrthographicCamera(-reach, reach, reach, -reach, 0.1, reach * 4);
   camera.layers.set(BAKE_LAYER);
-  const centre = new THREE.Vector3(3.2, 1.5, 3.2);
   const blocker = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
       depthMap: { value: depth.depthTexture }, toSky: { value: new THREE.Matrix4() },
-      origin: { value: null }, uAxis: { value: null }, vAxis: { value: null }, facing: { value: 0 },
+      origin: { value: null }, uAxis: { value: null }, vAxis: { value: null }, facing: { value: 0 }, bias: { value: 0.036 / (reach * 4) },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
     fragmentShader: `
-      uniform sampler2D depthMap; uniform mat4 toSky; uniform vec3 origin, uAxis, vAxis; uniform float facing;
+      uniform sampler2D depthMap; uniform mat4 toSky; uniform vec3 origin, uAxis, vAxis; uniform float facing, bias;
       varying vec2 vUv;
       void main(){
         vec4 p = toSky * vec4(origin + uAxis * vUv.x + vAxis * vUv.y, 1.);
         vec3 s = p.xyz * .5 + .5;
-        float open = s.z - .0012 < texture2D(depthMap, s.xy).r ? 1. : 0.;
+        float open = s.z - bias < texture2D(depthMap, s.xy).r ? 1. : 0.;
         gl_FragColor = vec4(vec3(open * facing), facing);
       }`,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -47,7 +47,7 @@ export function bakeSkyLight(renderer, scene, surfaces, samples = 96, size = 512
     const angle = i * 2.399963;
     const r = Math.sqrt(1 - y * y);
     direction.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-    camera.position.copy(centre).addScaledVector(direction, 14);
+    camera.position.copy(centre).addScaledVector(direction, reach * 2);
     camera.lookAt(centre);
     camera.updateMatrixWorld();
     scene.overrideMaterial = blocker;

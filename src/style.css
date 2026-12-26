@@ -27,7 +27,7 @@ button, select, input { font: inherit; color: inherit; }
 /* Keeps the text readable when the room is zoomed in behind it. */
 body::before, body::after { content: ''; position: fixed; left: 0; right: 0; height: 100px; z-index: 1; pointer-events: none; }
 body::before { top: 0; background: linear-gradient(var(--paper) 60%, transparent); }
-body::after { bottom: 0; height: 152px; background: linear-gradient(transparent, var(--paper) 24%); }
+body::after { bottom: 0; height: calc(env(safe-area-inset-bottom) + var(--below, 196px) + 18px); background: linear-gradient(transparent, var(--paper) 20px); }
 header, footer { z-index: 2; }
 header, footer { position: fixed; left: 50%; transform: translateX(-50%); width: min(100% - 40px, 600px); pointer-events: none; }
 header { top: calc(env(safe-area-inset-top) + 22px); display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; align-items: center; }
@@ -38,26 +38,61 @@ header p:last-child { text-align: right; }
 
 footer { bottom: calc(env(safe-area-inset-bottom) + 20px); display: grid; justify-items: center; gap: 14px; text-align: center; }
 #activity { font-weight: 560; }
-.controls { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
-#modes { display: flex; }
-#modes[hidden] { display: none; }
-#modes span, .controls button { display: grid; place-items: center; min-height: 44px; border-radius: 22px; box-sizing: border-box; cursor: pointer; }
-#modes span { padding: 0 15px; }
-#modes input { position: absolute; opacity: 0; }
-#modes input:checked + span { background: var(--wash); font-weight: 560; }
-#modes input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -2px; }
-.controls button { width: 44px; padding: 0; border: 0; background: none; }
-.controls button[aria-pressed=true], .controls button.on { background: var(--wash); }
-svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-@media (hover: hover) { #modes span:hover, .controls button:hover, #menu button:hover, .panel button:not(:disabled):hover, .panel .button:hover { background: var(--wash); } }
+#people, .controls { display: flex; justify-content: center; gap: 4px; pointer-events: auto; }
+#people button { display: grid; justify-items: center; gap: 1px; min-width: 76px; min-height: 52px; padding: 5px 8px; border: 0; border-radius: 16px; box-sizing: border-box; background: none; font-size: 13.5px; font-weight: 560; line-height: 1.2; cursor: pointer; }
+#people svg, .face { width: 24px; height: 24px; }
+#people small { font-weight: 400; font-size: 11.5px; line-height: 1.1; white-space: nowrap; }
+#people button[aria-pressed=true] { background: var(--wash); }
+.face { fill: var(--of); stroke: var(--of); stroke-width: 1.2; }
+.face .eye { fill: var(--paper); stroke: none; }
+#whole { align-content: center; }
+.controls { align-items: center; }
+.controls button { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 22px; box-sizing: border-box; background: none; cursor: pointer; }
+.controls .wide { width: auto; padding: 0 14px; font-weight: 560; }
+.controls button.on { background: var(--wash); }
+[hidden] { display: none !important; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { #people button:hover, .controls button:hover, .panel button:not(:disabled):hover, .panel .button:hover, .choice:hover { background: var(--wash); } }
 
-.panel { position: fixed; inset: auto auto 118px 50%; transform: translateX(-50%); width: min(100vw - 32px, 340px); box-sizing: border-box; margin: 0; padding: 12px 20px 20px; color: var(--ink); background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 18px; }
+.panel { position: fixed; inset: auto auto calc(env(safe-area-inset-bottom) + var(--below, 196px) - 18px) 50%; max-height: calc(100dvh - var(--below, 196px) - 74px); overflow: auto; overscroll-behavior: contain; transform: translateX(-50%); width: min(100vw - 32px, 340px); box-sizing: border-box; margin: 0; padding: 12px 20px 20px; color: var(--ink); background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 18px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
 /* Names appear beside things on hover or keyboard focus. Taps go through to the room. */
 #things button { position: fixed; left: 0; top: 0; z-index: 1; opacity: 0; pointer-events: none; padding: 7px 12px; border: 0; border-radius: 16px; background: var(--paper); font-size: 13.5px; font-weight: 560; white-space: nowrap; }
-#things button.shown, #things button:focus-visible { opacity: 1; }
-#menu { position: fixed; inset: auto; margin: 0; padding: 6px; box-sizing: border-box; min-width: 190px; color: var(--ink); background: var(--paper); border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 16px; }
-#menu button { display: block; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; }
+#things button.shown, #things button:focus-visible { opacity: 1; z-index: 2; }
+#things button.named { opacity: 1; padding: 1px 7px 2px; border-radius: 9px; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: inset 0 -2px var(--of); font-size: 11.5px; line-height: 1.4; }
+.panel h2, .panel h3 { margin: 0; font-size: 15px; font-weight: 620; }
+.panel h2 { padding: 8px 0 10px; }
+.panel h3, .panel legend { padding: 12px 0 6px; font-size: 12.5px; font-weight: 400; color: var(--quiet); }
+.list { display: grid; margin: 0 -10px; }
+.panel .list button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 0; text-align: left; }
+.list button span { flex: 1; }
+.list .face { width: 18px; height: 18px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.grid legend { grid-column: 1 / -1; }
+#modes { display: flex; flex-wrap: wrap; }
+#modes legend { width: 100%; }
+#modes label { flex: 1; }
+.choice, #modes span { display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); cursor: pointer; }
+#modes span { justify-content: center; border: 0; border-radius: 22px; padding: 0 6px; }
+.choice input, #modes input { position: absolute; opacity: 0; }
+.choice:has(input:checked), #modes input:checked + span { background: var(--wash); border-color: var(--ink); font-weight: 560; }
+.choice:has(input:focus-visible), #modes input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.choice .face { width: 20px; height: 20px; }
+.panel .main { width: 100%; margin-top: 6px; font-weight: 560; background: var(--ink); color: var(--paper); }
+.panel .main:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 84%, var(--paper)); }
+
+/* Workflow: five steps, one line per resident. The line is as long as the run has come. */
+.run { display: grid; grid-template-columns: 1fr auto; gap: 5px 8px; padding: 9px 0; }
+.run + .run { border-top: 1px solid var(--wash); }
+.run b { font-weight: 560; }
+.run small { align-self: center; font-variant-numeric: tabular-nums; }
+.steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; font-size: 11.5px; text-align: center; color: var(--quiet); }
+.steps span::before { content: ''; display: block; height: 7px; margin-bottom: 3px; border-radius: 4px; background: var(--wash); }
+.steps .past::before { background: color-mix(in srgb, var(--of) 48%, var(--paper)); }
+.steps .now { color: var(--ink); font-weight: 560; }
+.steps .now::before { background: var(--of); }
+#events { margin: 0; padding: 0; list-style: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+#events li { padding: 2px 0; }
 #track { padding-top: 10px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #times { text-align: right; font-variant-numeric: tabular-nums; }
 #player a { display: inline-block; padding: 6px 0; color: inherit; font-weight: 560; }
@@ -74,24 +109,27 @@ button:disabled { opacity: .45; cursor: default; }
 .panel input[type=text] { flex: 1; min-width: 0; font-size: 16px; }
 .panel button { cursor: pointer; white-space: nowrap; }
 .panel input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--ink); }
-#live { appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); cursor: pointer; transition: background .2s; }
-#live::before { content: ''; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: var(--paper); transition: transform .2s; }
-#live:checked { background: var(--ink); }
-#live:checked::before { transform: translateX(18px); }
+[role=switch] { appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; background: color-mix(in srgb, var(--ink) 34%, var(--paper)); cursor: pointer; transition: background .2s; }
+[role=switch]::before { content: ''; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: var(--paper); transition: transform .2s; }
+[role=switch]:checked { background: var(--ink); }
+[role=switch]:checked::before { transform: translateX(18px); }
 
 .message { position: fixed; inset: 0; display: grid; place-content: center; padding: 40px; text-align: center; }
-@media (max-width: 430px) { #clock { font-size: 38px; } #modes span { padding: 0 9px; } .controls { gap: 0; } }
-@media (max-width: 380px) { footer { width: calc(100% - 12px); } #modes span { padding: 0 6px; } .controls button { width: 40px; } }
-/* A phone on its side: text to the left, controls to the right, room in between. */
+@media (max-width: 430px) { #things button.named { padding: 0 5px 1px; font-size: 9.5px; box-shadow: inset 0 -1.5px var(--of); } #clock { font-size: 38px; } footer { width: calc(100% - 12px); gap: 8px; } #people, .controls { gap: 0; } #people { flex-wrap: wrap; } #people button { min-width: 0; width: 24%; min-height: 48px; padding: 4px 2px; } .controls .wide { padding: 0 11px; } }
+/* A phone on its side: text to the left, controls to the right, the house in between. */
 @media (max-height: 480px) {
-  body::before, body::after { display: none; }
+  body::before { display: none; }
+  body::after { inset: 0 0 0 auto; width: calc(env(safe-area-inset-right) + 216px); height: auto; background: linear-gradient(to left, var(--paper) 82%, transparent); }
   header, footer { transform: none; width: 176px; }
   header { top: 16px; left: calc(env(safe-area-inset-left) + 20px); grid-template-columns: 1fr; gap: 12px; }
+  header::before { content: ''; position: absolute; z-index: -1; inset: -10px 40px -10px -12px; border-radius: 14px; background: color-mix(in srgb, var(--paper) 78%, transparent); }
   header #clock { grid-row: 1; font-size: 38px; }
   header p:last-child { text-align: left; }
-  footer { bottom: 12px; left: auto; right: calc(env(safe-area-inset-right) + 20px); justify-items: end; text-align: right; }
-  .controls { flex-wrap: wrap; justify-content: flex-end; }
-  #modes { flex-wrap: wrap; justify-content: flex-end; }
-  .panel { inset: 8px 8px auto auto; transform: none; max-height: calc(100dvh - 16px); overflow: auto; }
+  footer { bottom: 12px; left: auto; right: calc(env(safe-area-inset-right) + 12px); justify-items: end; text-align: right; gap: 8px; }
+  .controls, #people { flex-wrap: wrap; justify-content: flex-end; }
+  #people button { width: 56px; min-height: 44px; }
+  #people small { display: none; }
+  .panel { inset: 8px 200px 8px auto; transform: none; max-height: none; height: fit-content; max-height: calc(100dvh - 16px); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#visit button { display: flex; align-items: center; justify-content: center; gap: 8px; }

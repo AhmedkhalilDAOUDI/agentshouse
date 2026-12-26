@@ -1,31 +1,45 @@
-// Task status comes from one of two sources with the same shape:
-//   { state, task?, updatedAt }
+// What a resident should be doing comes from one of two sources with the same shape:
+//   { state, updatedAt }
 // Simulated: a daily schedule or a button. Live: /status.json, served from this project.
+//   { "agents": { "codex": { "state": "working", "updatedAt": "…" } } }
+// A file with just one state and time, as before, means the first resident on the roster.
 export const STATES = ['working', 'idle', 'resting', 'sleeping'];
 const STALE_AFTER = 30 * 60 * 1000;
 
-const between = (minutes, from, to) => minutes >= from * 60 && minutes < to * 60;
+const within = (hour, from, to) => (from <= to ? hour >= from && hour < to : hour >= from || hour < to);
 
-export function scheduled(minutes) {
-  if (between(minutes, 9, 12.5) || between(minutes, 13.5, 18)) return 'working';
-  return idleAt(minutes);
+// The simulated day of one resident. `hours` is from the roster: { work: [[from, to]…], sleep: [from, to] }.
+export function scheduled(hours, minutes) {
+  return hours.work.some(([from, to]) => within(minutes / 60, from, to)) ? 'working' : idleAt(hours, minutes);
+}
+// Nothing to do means time off by day and bed at night.
+export const idleAt = (hours, minutes) => (within(minutes / 60, ...hours.sleep) ? 'sleeping' : 'resting');
+
+// Only a state and a time ever leave the file, for residents who live here. Anything else in it,
+// such as what a task is about, is dropped: once by the server and again by the page.
+export function publicStatus(payload, ids) {
+  const entries = payload?.agents && typeof payload.agents === 'object' ? payload.agents : payload?.state ? { [ids[0]]: payload } : {};
+  const agents = {};
+  for (const id of ids) {
+    const { state, updatedAt } = Object.hasOwn(entries, id) ? entries[id] ?? {} : {};
+    if (STATES.includes(state) && typeof updatedAt === 'string' && !Number.isNaN(Date.parse(updatedAt))) agents[id] = { state, updatedAt: new Date(updatedAt).toISOString() };
+  }
+  return { agents };
 }
 
-// Nothing to do means the sofa by day and bed at night.
-export const idleAt = (minutes) => (between(minutes, 7, 23) ? 'resting' : 'sleeping');
-
-export function readStatus(payload, now, minutes) {
-  const time = Date.parse(payload?.updatedAt);
-  if (!STATES.includes(payload?.state) || Number.isNaN(time)) return { error: 'The status file isn’t in the expected format.' };
-  const task = typeof payload.task === 'string' ? payload.task.trim().slice(0, 80) : '';
-  // A task that never reported back should not keep it at the desk forever.
-  if (payload.state === 'working' && now - time > STALE_AFTER) return { activity: idleAt(minutes), task: '', stale: true };
-  return { activity: payload.state === 'idle' ? idleAt(minutes) : payload.state, task, stale: false };
+// One resident’s live status, or null when there is none to follow.
+export function readStatus(entry, now, hours, minutes) {
+  if (!entry) return null;
+  // Work that never reported back should not keep anyone at the desk forever.
+  if (entry.state === 'working' && now - Date.parse(entry.updatedAt) > STALE_AFTER) return { activity: idleAt(hours, minutes), stale: true };
+  return { activity: entry.state === 'idle' ? idleAt(hours, minutes) : entry.state, stale: false };
 }
 
-export async function fetchStatus() {
-  const response = await fetch('/status.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-  if (response.status === 404) throw new Error('No status yet. Run “npm run status working” in the project folder.');
-  if (!response.ok) throw new Error('The room’s server couldn’t read the status file.');
-  return response.json();
+// Reads one of this project’s own files through its server. `hint` says how to make one.
+export async function fetchLocal(path, hint) {
+  let response;
+  try { response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(5000) }); } catch { throw new Error('Can’t reach the house’s server. Check that it’s still running.'); }
+  if (response.status === 404) throw new Error(hint);
+  if (!response.ok) throw new Error(`The house’s server couldn’t read ${path.slice(1)}.`);
+  try { return await response.json(); } catch { throw new Error(`${path.slice(1)} isn’t valid JSON.`); }
 }

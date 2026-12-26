@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fbf8f3">
-  <title>Claude’s Room</title>
+  <title>AgentsHouse</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-  <h1 class="unseen">Claude’s Room</h1>
-  <canvas id="room" tabindex="0" role="img" aria-label="Miniature room. Drag or use the arrow keys to turn it, and plus or minus to zoom. The buttons that follow use the things in it."></canvas>
-  <div id="things" role="group" aria-label="Things in the room"></div>
+  <h1 class="unseen">AgentsHouse</h1>
+  <canvas id="room" tabindex="0" role="img" aria-label="Miniature house. Drag or use the arrow keys to turn it, plus or minus to zoom, and Escape to see all of it. The buttons that follow use the residents and the things in the room you are looking at."></canvas>
+  <div id="things" role="group" aria-label="In view"></div>
 
   <header>
     <p><span id="date"></span><small id="weekday"></small></p>
@@ -21,19 +21,18 @@
 
   <footer>
     <p id="status"><span id="activity" aria-live="polite"></span><small id="source"></small></p>
+    <div id="people" role="group" aria-label="Who to follow">
+      <button id="whole" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 11.500 12 4.500l8.500 7M6 10v9.500h12V10M10 19.500v-5h4v5"/></svg><span>House</span></button>
+    </div>
     <div class="controls">
-      <fieldset id="modes">
-        <legend class="unseen">Simulated status</legend>
-        <label><input type="radio" name="mode" value="auto"><span>Auto</span></label>
-        <label><input type="radio" name="mode" value="working"><span>Work</span></label>
-        <label><input type="radio" name="mode" value="resting"><span>Rest</span></label>
-        <label><input type="radio" name="mode" value="sleeping"><span>Sleep</span></label>
-      </fieldset>
+      <button type="button" class="wide" popovertarget="rooms">Rooms</button>
+      <button type="button" class="wide" popovertarget="invite">Invite</button>
+      <button id="direct" type="button" class="wide" popovertarget="person" hidden>Direct</button>
       <button id="deck-button" type="button" popovertarget="player" aria-label="Record player" title="Record player">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="13" r="7"/><circle cx="10.5" cy="13" r="1.6"/><path d="M20 4v7l-4 4"/></svg>
       </button>
-      <button id="closeup" type="button" aria-pressed="false" aria-label="Close-up" title="Close-up">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M10.5 8v5M8 10.5h5"/></svg>
+      <button type="button" popovertarget="workflow" aria-label="Workflow" title="Workflow">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.400-5.500M17.500 3v4h-4M8.700 12.200l2.300 2.300 4.300-4.600"/></svg>
       </button>
       <button type="button" popovertarget="settings" aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.6"/><circle cx="9" cy="16" r="2.6"/></svg>
@@ -41,7 +40,44 @@
     </div>
   </footer>
 
-  <section id="menu" popover aria-label="Suggestions"></section>
+  <section id="rooms" class="panel" popover aria-label="Rooms"><h2>Look at a room</h2><div id="room-list" class="list"></div></section>
+
+  <section id="person" class="panel" popover aria-labelledby="person-name">
+    <h2 id="person-name"></h2>
+    <fieldset id="modes">
+      <legend>Day</legend>
+      <label><input type="radio" name="mode" value="auto"><span>Auto</span></label>
+      <label><input type="radio" name="mode" value="working"><span>Work</span></label>
+      <label><input type="radio" name="mode" value="resting"><span>Rest</span></label>
+      <label><input type="radio" name="mode" value="sleeping"><span>Sleep</span></label>
+    </fieldset>
+    <p class="help" id="mode-help"></p>
+    <h3>Send to</h3><div id="send" class="grid"></div>
+    <h3>Visit</h3><div id="visit" class="grid"></div>
+  </section>
+
+  <section id="invite" class="panel" popover aria-labelledby="invite-title">
+    <form id="invite-form">
+      <h2 id="invite-title">Bring them together</h2>
+      <fieldset id="kinds" class="grid"><legend class="unseen">For what</legend></fieldset>
+      <fieldset id="guests" class="grid"><legend>Who</legend></fieldset>
+      <p class="help" id="invite-help" aria-live="polite"></p>
+      <button type="submit" class="main">Invite</button>
+    </form>
+  </section>
+
+  <section id="workflow" class="panel" popover aria-labelledby="workflow-title">
+    <h2 id="workflow-title">Workflow</h2>
+    <p class="help" id="workflow-source"></p>
+    <div id="runs"></div>
+    <p id="progress-made" class="help"></p>
+    <h3>Latest events</h3><ol id="events"></ol>
+    <div class="row">
+      <label for="follow">Follow real events</label>
+      <input id="follow" type="checkbox" role="switch">
+    </div>
+    <p class="help" id="follow-help"></p>
+  </section>
 
   <section id="player" class="panel" popover aria-label="Record player">
     <p id="track"></p>
@@ -65,10 +101,14 @@
 
   <section id="settings" class="panel" popover aria-label="Settings">
     <div class="row">
-      <label for="live">Follow live task status</label>
+      <label for="names">Name labels</label>
+      <input id="names" type="checkbox" role="switch">
+    </div>
+    <div class="row">
+      <label for="live">Follow live status</label>
       <input id="live" type="checkbox" role="switch">
     </div>
-    <p class="help" id="live-help">Reads status.json from this project while it’s on.</p>
+    <p class="help" id="live-help" aria-live="polite"></p>
 
     <div class="row">
       <label for="sky">Weather</label>

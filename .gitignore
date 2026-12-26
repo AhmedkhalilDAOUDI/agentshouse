@@ -1,5 +1,7 @@
 node_modules/
 dist/
 status.json
+events.json
+*.tmp
 references/
 .DS_Store

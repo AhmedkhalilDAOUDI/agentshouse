@@ -25,7 +25,7 @@ export function daylight({ minutes, sunrise = 420, sunset = 1140, weather = 'cle
   const golden = Math.exp(-((altitude / 0.24) ** 2)) * (1 - cloud * 0.8);
   // The sun (or moon) always shines over the window wall, sweeping right to left.
   const sweep = (progress - 0.5) * 2;
-  const direction = [up ? sweep * 1.15 : 0.3, 0.3 + 0.19 * Math.abs(altitude), -1];
+  const direction = [up ? sweep * 1.15 : 0.3, 0.3 + 0.3 * Math.abs(altitude), -1];
 
   const overcast = weather === 'snow' ? [0.8, 0.82, 0.845] : [0.885, 0.893, 0.9];   // deeper, so flakes show
   const noon = mix([0.985, 0.973, 0.953], overcast, cloud), dusk = [0.47, 0.475, 0.54], night = [0.075, 0.08, 0.095];

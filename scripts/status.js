@@ -1,13 +1,14 @@
-// npm run status <working|idle|resting|sleeping> ["what it is working on"]
-import { renameSync, writeFileSync } from 'node:fs';
-import { STATES } from '../src/status.js';
+// npm run status [resident] <working|idle|resting|sleeping>
+import { ROSTER } from '../src/roster.js';
+import { STATES, publicStatus } from '../src/status.js';
+import { read, write } from './local.js';
 
-const [state, ...words] = process.argv.slice(2);
-if (!STATES.includes(state)) {
-  console.error(`Usage: npm run status <${STATES.join('|')}> ["task"]`);
+const ids = ROSTER.map(({ id }) => id), words = process.argv.slice(2);
+const id = ids.includes(words[0]) ? words.shift() : ids[0], [state] = words;
+if (!STATES.includes(state) || words.length > 1) {
+  console.error(`Usage: npm run status [${ids.join('|')}] <${STATES.join('|')}>`);
   process.exit(1);
 }
-const file = new URL('../status.json', import.meta.url), draft = new URL('../status.json.tmp', import.meta.url);
-writeFileSync(draft, JSON.stringify({ state, task: words.join(' '), updatedAt: new Date().toISOString() }, null, 2) + '\n');
-renameSync(draft, file);
-console.log(`Status is now ${state}.`);
+const { agents } = publicStatus(read('status.json'), ids);
+write('status.json', { agents: { ...agents, [id]: { state, updatedAt: new Date().toISOString() } } });
+console.log(`${ROSTER.find((who) => who.id === id).name} is now ${state}.`);

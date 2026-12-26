@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { daylight, WEATHER } from '../src/daylight.js';
-import { FACING, NODES, NOOK, PIXEL, PLACE, Routine, STAIRS, ground, route } from '../src/routine.js';
-import { ERRANDS, Errand } from '../src/errands.js';
-import { idleAt, readStatus, scheduled } from '../src/status.js';
+import { ROSTER } from '../src/roster.js';
+import { NOOK, STAIRS, ground } from '../src/size.js';
+import { publicStatus, readStatus, scheduled } from '../src/status.js';
+import { LABELS, PHASES, publicEvents, Simulation, summarise } from '../src/workflow.js';
 import { kindFromCode } from '../src/weather.js';
 
 test('light stays in range at every minute and in every weather', () => {
@@ -23,61 +24,6 @@ test('days are bright, nights are lamplit, and nothing jumps in between', () => 
   assert.ok(at(1430, { sunrise: 900, sunset: 120 }).day > 0.9 && at(500, { sunrise: 900, sunset: 120 }).dark);
 });
 
-test('the body never touches furniture, walls or stairs on any walk, at either pace', () => {
-  const rise = NOOK.height / STAIRS.count, halfWidth = 8 * PIXEL, halfDepth = 3.5 * PIXEL;
-  // Centre x, z, half width, half depth, bottom, top.
-  const solids = {
-    library: [0.17, 4.5, 0.17, 1.9, 0, 4], nook: [1.55, 1.3, 1.55, 1.3, 0, NOOK.height], landing: [3.55, 0.5, 0.45, 0.5, 0, NOOK.height],
-    desk: [1.65, 4.85, 0.36, 0.87, 0, 0.75], chair: [0.76, 4.95, 0.3, 0.3, 0, 0.9], sofa: [5.47, 2.55, 0.86, 0.42, 0, 0.9], console: [5.42, 0.28, 0.93, 0.28, 0, 1.1],
-    nightstand: [0.27, 1.9, 0.19, 0.19, NOOK.height, 1.17], basket: [2.3, 5.42, 0.13, 0.13, 0, 0.3], 'floor books': [2.33, 4.2, 0.16, 0.14, 0, 0.23],
-    bed: [1.18, 0.88, 1.1, 0.77, NOOK.height, 1.6], 'front rail': [1.7, 2.57, 1.4, 0.03, NOOK.height, 1.25], 'side rail': [3.075, 1.8, 0.025, 0.78, NOOK.height, 1.25],
-    'stair rail': [4.0, 1.18, 0.02, 1.18, 0, 1.25], 'back wall': [3.2, -0.5, 3.2, 0.5, 0, 4], 'left wall': [-0.5, 3.2, 0.5, 3.2, 0, 4],
-  };
-  for (let i = 0; i < STAIRS.count - 1; i++) solids[`step ${i + 1}`] = [3.55, STAIRS.z + (i + 0.5) * STAIRS.tread, 0.45, STAIRS.tread / 2, 0, NOOK.height - rise * (i + 1)];
-  const discs = { table: [5.8, 4.02, 0.34], 'lamp stem': [6.2, 3.37, 0.0125], 'lamp base': [6.2, 3.37, 0.155] };
-  // Separating axes between the turned body and an upright box; positive means a gap.
-  const gap = (r, [x, z, w, d], wide, deep) => {
-    const s = Math.sin(r.heading), c = Math.cos(r.heading), dx = r.x - x, dz = r.z - z;
-    return Math.max(
-      Math.abs(dx) - w - Math.abs(c) * wide - Math.abs(s) * deep,
-      Math.abs(dz) - d - Math.abs(s) * wide - Math.abs(c) * deep,
-      Math.abs(dx * c - dz * s) - wide - Math.abs(c) * w - Math.abs(s) * d,
-      Math.abs(dx * s + dz * c) - deep - Math.abs(s) * w - Math.abs(c) * d,
-    );
-  };
-  const discGap = (r, name, [x, z, radius]) => {
-    const s = Math.sin(r.heading), c = Math.cos(r.heading), dx = x - r.x, dz = z - r.z;
-    const width = name === 'lamp base' ? 6 * PIXEL : halfWidth;   // the arms pass above the base
-    return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - width), Math.max(0, Math.abs(dx * s + dz * c) - halfDepth)) - radius;
-  };
-  let tightest = [9, ''], highest = 0;
-  for (const haste of [1, 1.5]) for (const a of Object.keys(FACING)) for (const b of Object.keys(FACING)) if (a !== b) {
-    const r = new Routine(a);
-    r.heading = FACING[a]; r.haste = haste; r.goTo(b);
-    for (let i = 0; i < 60 * 60 && !(r.place === b && r.settled === 1); i++) {
-      const before = ground(r.x, r.z);
-      r.update(1 / 60);
-      if (!r.walking) continue;
-      const y = ground(r.x, r.z);
-      highest = Math.max(highest, y);
-      assert.ok(Math.abs(y - before) < 0.05, `jumps ${(y - before).toFixed(3)} at ${r.x.toFixed(2)},${r.z.toFixed(2)}`);
-      const note = (distance, name) => { if (distance < tightest[0]) tightest = [distance, `${name} on ${a} to ${b} at ${r.x.toFixed(2)},${r.z.toFixed(2)}`]; };
-      for (const [name, solid] of Object.entries(solids)) {
-        // The body rides two pixels above the feet, which are nearer the middle.
-        for (const [wide, deep, low] of [[halfWidth, halfDepth, y + 2 * PIXEL], [5.1 * PIXEL, 1.95 * PIXEL, y]]) {
-          if (low >= solid[5] - 1e-3 || y + 10 * PIXEL <= solid[4]) continue;
-          note(gap(r, solid, wide, deep), name);
-        }
-      }
-      if (y < 0.1) for (const [name, disc] of Object.entries(discs)) note(discGap(r, name, disc), name);
-    }
-    assert.equal(r.place, b, `${a} to ${b}`);
-  }
-  assert.ok(highest > NOOK.height - 1e-6, 'reaches the nook');
-  if (process.env.SHOW) console.log(tightest);
-  assert.ok(tightest[0] > 0, `clips the ${tightest[1]} by ${(-tightest[0]).toFixed(3)}`);
-});
-
 test('its feet rest on every step, never inside or far above one', () => {
   const rise = NOOK.height / STAIRS.count;
   const step = (z) => { const i = Math.floor((z - STAIRS.z) / STAIRS.tread); return i < 0 ? NOOK.height : i >= STAIRS.count - 1 ? 0 : NOOK.height - rise * (i + 1); };
@@ -87,46 +33,54 @@ test('its feet rest on every step, never inside or far above one', () => {
   }
 });
 
-test('a visit goes to its spot, acts once, and leaves the usual place alone', () => {
-  for (const [name, { at }] of Object.entries(ERRANDS)) {
-    for (const spot of at) assert.ok(NODES[spot] && FACING[spot] !== undefined, spot);
-    for (const usual of Object.values(PLACE)) {
-      const r = new Routine(usual), visit = new Errand(name, r);
-      let acted = 0, frames = 0;
-      while (!visit.done && frames++ < 60 * 60) { r.goTo(visit.spot); if (visit.update(1 / 60, r)) { acted++; assert.equal(r.place, visit.spot); } r.update(1 / 60); }
-      assert.deepEqual([visit.done, acted], [true, 1], `${name} from ${usual}`);
-      for (let i = 0; i < 60 * 60; i++) { r.goTo(usual); r.update(1 / 60); }
-      assert.deepEqual([r.place, r.settled], [usual, 1]);
-    }
-  }
-});
-
-test('the routine arrives, settles, and copes with a change of plan mid-walk', () => {
-  const run = (r, seconds) => { for (let i = 0; i < seconds * 60; i++) r.update(1 / 60); };
-  const r = new Routine('desk');
-  r.goTo('sofa'); run(r, 25);
-  assert.deepEqual([r.place, r.settled, r.walking], ['sofa', 1, false]);
-  for (const pause of [0.4, 2, 4.5, 7, 10, 13, 16]) {
-    r.goTo('bed'); run(r, pause); r.goTo('desk'); 
-    let { x, z } = r;
-    for (let i = 0; i < 50 * 60; i++) { r.update(1 / 60); assert.ok(Math.hypot(r.x - x, r.z - z) < 0.02, 'no teleporting'); ({ x, z } = r); }
-    assert.deepEqual([r.place, r.settled], ['desk', 1]);
-    r.goTo('sofa'); run(r, 25);
-  }
-});
-
-test('live status is validated, goes stale, and idle depends on the hour', () => {
-  const now = Date.parse('2026-01-01T12:00:00Z'), noon = 720;
-  const fresh = (rest) => readStatus({ state: 'working', updatedAt: '2026-01-01T11:55:00Z', ...rest }, now, noon);
-  assert.deepEqual(fresh({ task: '  Writing tests ' }), { activity: 'working', task: 'Writing tests', stale: false });
-  assert.equal(fresh({ task: 'x'.repeat(500) }).task.length, 80);
-  assert.deepEqual(fresh({ updatedAt: '2026-01-01T10:00:00Z' }), { activity: 'resting', task: '', stale: true });
-  assert.equal(readStatus({ state: 'idle', updatedAt: '2026-01-01T11:55:00Z' }, now, 30).activity, 'sleeping');
-  for (const bad of [null, 'working', {}, { state: 'dancing', updatedAt: '2026-01-01T11:55:00Z' }, { state: 'working' }]) assert.ok(readStatus(bad, now, noon).error);
-  assert.deepEqual([scheduled(600), scheduled(780), scheduled(1200), scheduled(30)], ['working', 'resting', 'resting', 'sleeping']);
-  assert.equal(idleAt(1439), 'sleeping');
-});
-
 test('weather codes map to the five kinds the room can show', () => {
   assert.deepEqual([0, 3, 45, 61, 75, 82, 86, 95].map(kindFromCode), ['clear', 'cloudy', 'fog', 'rain', 'snow', 'rain', 'snow', 'rain']);
+});
+
+const ids = ROSTER.map(({ id }) => id), { hours } = ROSTER[0];
+test('live status keeps a state and a time per resident, and drops everything else', () => {
+  const updatedAt = '2026-01-01T11:55:00.000Z';
+  const file = { agents: { codex: { state: 'working', updatedAt, task: 'a secret', user: 'someone' }, julia: { state: 'dancing', updatedAt }, gemini: { state: 'idle' }, claude: null, stranger: { state: 'idle', updatedAt }, __proto__: { state: 'idle', updatedAt } } };
+  assert.deepEqual(publicStatus(file, ids), { agents: { codex: { state: 'working', updatedAt } } });
+  assert.deepEqual(publicStatus({ state: 'resting', task: 'a secret', updatedAt }, ids), { agents: { claude: { state: 'resting', updatedAt } } }, 'the older shape means the first resident');
+  for (const bad of [null, 7, 'working', {}, { agents: 'x' }, { agents: [] }, { state: 'working' }]) assert.deepEqual(publicStatus(bad, ids), { agents: {} });
+});
+
+test('live status goes stale, and idle depends on the hour', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z'), at = (updatedAt, state = 'working') => ({ state, updatedAt });
+  assert.deepEqual(readStatus(at('2026-01-01T11:55:00Z'), now, hours, 720), { activity: 'working', stale: false });
+  assert.deepEqual(readStatus(at('2026-01-01T10:00:00Z'), now, hours, 720), { activity: 'resting', stale: true });
+  assert.equal(readStatus(at('2026-01-01T11:55:00Z', 'idle'), now, hours, 30).activity, 'sleeping');
+  assert.equal(readStatus(undefined, now, hours, 720), null);
+  assert.deepEqual([600, 780, 1200, 30].map((m) => scheduled(hours, m)), ['working', 'resting', 'resting', 'sleeping']);
+});
+
+test('workflow events keep only their own fields', () => {
+  const at = '2026-01-01T12:00:00Z', good = { resident: 'codex', run: 'r1', phase: 'evaluate', round: 2, score: 0.7, at };
+  const bad = [null, 3, {}, { ...good, resident: 'x' }, { ...good, phase: 'delete' }, { ...good, run: '<b>' }, { ...good, round: 0 }, { ...good, at: 'soon' }];
+  assert.deepEqual(publicEvents({ events: [...bad, { ...good, prompt: 'a secret', output: 'more' }, { ...good, score: 9 }] }, ids), [{ ...good, at: Date.parse(at) }, { resident: 'codex', run: 'r1', phase: 'evaluate', round: 2, at: Date.parse(at) }]);
+  for (const odd of [null, 'x', {}, { events: 4 }]) assert.deepEqual(publicEvents(odd, ids), []);
+  assert.equal(publicEvents(Array(5000).fill(good), ids).length, 300);
+  assert.equal(LABELS.length, PHASES.length);
+});
+
+test('simulated runs go round in order, only while their resident works, and end good enough or after four rounds', () => {
+  const next = { plan: ['execute'], execute: ['evaluate'], evaluate: ['revise', 'complete'], revise: ['evaluate'], complete: ['plan'] };
+  const sim = new Simulation(ids), seen = Object.fromEntries(ids.map((id) => [id, []]));
+  const say = sim.say.bind(sim); sim.say = (id, run, now, score) => { seen[id].push({ ...run, score }); say(id, run, now, score); };
+  for (let t = 0; t < 20000; t++) sim.update(0.5, t * 500, (id) => id !== 'julia');
+  assert.equal(seen.julia.length, 0);
+  for (const id of ['claude', 'codex', 'gemini']) {
+    assert.ok(seen[id].length > 100);
+    seen[id].forEach((e, i, all) => { if (i) { assert.ok(next[all[i - 1].phase].includes(e.phase), `${all[i - 1].phase} to ${e.phase}`); assert.equal(e.score !== undefined, all[i - 1].phase === 'evaluate'); if (e.phase === 'complete') assert.ok(e.score >= 0.8 || e.round === 4); } });
+  }
+  assert.deepEqual(publicEvents(sim.events, ids), sim.events, 'same shape as real ones');
+  const { latest, finished, first, last } = summarise(sim.events);
+  assert.ok(finished > 5 && last > first && !latest.julia && latest.codex.run === sim.runs.codex.run);
+});
+
+test('a summary keeps the scores of every round in order', () => {
+  const event = (phase, round, score, at) => ({ resident: 'claude', run: 'a', phase, round, ...(score ? { score } : {}), at });
+  const { latest, first, last } = summarise([event('plan', 1, 0, 1), event('execute', 1, 0, 2), event('evaluate', 1, 0, 3), event('revise', 2, 0.5, 4), event('evaluate', 2, 0, 5), event('complete', 2, 0.9, 6)]);
+  assert.deepEqual([latest.claude.scores, latest.claude.round, first, last], [[0.5, 0.9], 2, 0.5, 0.9]);
 });

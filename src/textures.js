@@ -170,3 +170,68 @@ export function print() {
   }
   return texture(canvas);
 }
+
+/* Floors and grounds for the rest of the house. `repeat`: metres covered by one tile of the texture. */
+export const spread = (map, repeat) => { map.repeat.setScalar(1 / (0.32 * repeat)); return map; };
+const clampByte = (n) => Math.max(0, Math.min(255, n));
+
+// Honed limestone in large slabs, laid half over half.
+export function limestone() {
+  const slab = (u, v) => { const row = Math.floor(v * 4), x = u * 2 + (row % 2) * 0.5, col = Math.floor(x) % 2; return { id: noise(row * 13.7 + col * 5.3, 40), gap: Math.min(x % 1, 1 - (x % 1)) * 2 < 0.012 || Math.min((v * 4) % 1, 1 - ((v * 4) % 1)) < 0.012 }; };
+  return spread(texture(paint(1024, (u, v) => {
+    const { id, gap } = slab(u, v), l = gap ? 150 : 190 + id * 26 + (fbm(u * 6, v * 6, 6, 4) - 0.5) * 34 + (noise(u * 180, v * 180, 180) - 0.5) * 12;
+    return [clampByte(l * 1.02), l * 0.95, l * 0.85];
+  })), 2.4);
+}
+
+// Checked tiles: a warm one and a pale one, each a little different.
+export function checks(a, b, repeat = 0.9) {
+  return spread(texture(paint(512, (u, v) => {
+    const i = Math.floor(u * 4), j = Math.floor(v * 4), fx = (u * 4) % 1, fy = (v * 4) % 1, grout = Math.min(fx, fy, 1 - fx, 1 - fy) < 0.018;
+    const tone = (i + j) % 2 ? a : b, l = 0.88 + noise(i * 7.1 + 3, j * 9.7) * 0.18 + (fbm(u * 8, v * 8, 8, 3) - 0.5) * 0.18;
+    return grout ? [150, 138, 122] : tone.map((c) => clampByte(c * l));
+  })), repeat * 2);
+}
+
+// Boards laid one way. `tone` is the wood.
+export function boards(tone, { count = 8, repeat = 1.6, contrast = 0.3 } = {}) {
+  return spread(texture(paint(512, (u, v) => {
+    const row = Math.floor(v * count), end = (u + noise(row * 5.3, 7) ) % 1, id = noise(row * 11.3 + (end > 0.5 ? 40 : 0), 21), fy = (v * count) % 1;
+    const seam = Math.min(fy, 1 - fy) < 0.025 || Math.abs(end - 0.5) < 0.0022 || end < 0.0022;
+    const l = seam ? 0.45 : 1 - contrast / 2 + id * contrast + (noise(u * 6 + id * 90, v * 90, 256) - 0.5) * 0.22;
+    return tone.map((c) => clampByte(c * l));
+  })), repeat);
+}
+
+export function concrete() {
+  return spread(texture(paint(512, (u, v) => {
+    const joint = Math.min(u * 2 % 1, 1 - (u * 2 % 1), v * 2 % 1, 1 - (v * 2 % 1)) < 0.006;
+    const l = joint ? 104 : 158 + (fbm(u * 4, v * 4, 4, 5) - 0.5) * 62 + (noise(u * 160, v * 160, 160) - 0.5) * 14;
+    return [l, l * 1.005, l];
+  })), 3.2);
+}
+
+// Six-sided tiles, white with here and there a blue one. The pattern repeats after 8 by 8 tiles.
+export function hexagons() {
+  const W = 1024, H = 1024, across = W / 8, down = H / 8, canvas = paint(W, () => [168, 176, 192]), c = canvas.getContext('2d');
+  for (let row = -1; row <= 8; row++) for (let column = -1; column <= 8; column++) {
+    const i = ((row + 8) % 8) * 8 + ((column + 8) % 8), pick = noise(i * 7.3, 11.1), l = 0.94 + noise(i * 3.7, 5.5) * 0.08;
+    const tone = pick > 0.8 ? [54, 84, 178] : pick > 0.68 ? [164, 180, 228] : pick > 0.6 ? [196, 190, 230] : [234, 238, 245], x = (column + (((row + 8) % 2) ? 0.5 : 0)) * across, y = row * down;
+    c.fillStyle = `rgb(${tone.map((n) => clampByte(n * l) | 0).join(' ')})`; c.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6; c.lineTo(x + Math.cos(a) * across * 0.555, y + Math.sin(a) * down * 0.65); } c.fill();
+  }
+  return spread(texture(canvas), 2.0);
+}
+
+export function grass() {
+  return spread(texture(paint(512, (u, v) => {
+    const l = 0.72 + fbm(u * 8, v * 8, 8, 4) * 0.4 + (noise(u * 220, v * 220, 220) - 0.5) * 0.45;
+    return [112 * l, 124 * l, 72 * l];
+  })), 2.4);
+}
+
+// Everything that more than one room uses, made once.
+export function createTextures() {
+  const oak = parquet();
+  for (const map of Object.values(oak)) map.repeat.setScalar(1 / (0.32 * PARQUET));
+  return { oak, plaster: plaster(), grain: walnut(), weave: woven() };
+}
